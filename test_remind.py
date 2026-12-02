@@ -217,12 +217,37 @@ def weather_retries_timeout():
         r.requests.get = lambda *a, **k: (calls.append(1), (_ for _ in ()).throw(requests.ReadTimeout("x")))[1]
         try:
             r.fetch_weather(32.08, 34.78, pause=0)
-            raise AssertionError("expected a timeout after 3 tries")
+            raise AssertionError("expected a timeout after 3 tries and both backups")
         except requests.ReadTimeout:
-            assert len(calls) == 3
+            assert len(calls) == 5  # Open-Meteo ×3, wttr.in, MET Norway
     finally:
         r.requests.get = real
-check("⛅ Open-Meteo לא ענה בזמן → ניסיון נוסף; 3 כישלונות → שגיאה (כמו קודם)", weather_retries_timeout)
+check("⛅ Open-Meteo לא ענה בזמן → ניסיון נוסף; 3 כישלונות ושני הגיבויים נפלו → שגיאה", weather_retries_timeout)
+
+def weather_backup_wttr():
+    r = R()
+    import requests
+    hour = lambda t: {"time": t, "tempC": "18", "FeelsLikeC": "17", "chanceofrain": "60", "precipMM": "0.9", "windspeedKmph": "12", "uvIndex": "3"}
+    class Wttr:
+        status_code = 200
+        def raise_for_status(self): pass
+        def json(self): return {"weather": [{"date": "2026-12-02", "hourly": [hour(str(t)) for t in range(0, 2400, 300)]}]}
+    def get(url, *a, **k):
+        if "open-meteo" in url:
+            raise requests.ReadTimeout("x")
+        return Wttr()
+    real = r.requests.get
+    r.requests.get = get
+    try:
+        wx = r.fetch_weather(32.08, 34.78, days=1, pause=0)
+    finally:
+        r.requests.get = real
+    h = wx["hourly"]
+    assert len(h["time"]) == 24 and h["time"][0] == "2026-12-02T00:00" and h["time"][23] == "2026-12-02T23:00"
+    assert h["apparent_temperature"][7] == 17 and h["precipitation_probability"][7] == 60 and abs(h["precipitation"][7] - 0.3) < 1e-9
+    assert wx["daily"]["uv_index_max"] == [3]
+    assert r.practical_weather(date(2026, 12, 2), [], wx)
+check("⛅ Open-Meteo נפל → wttr.in בפורמט של Open-Meteo, 24 שעות, וההודעה נבנית ממנו", weather_backup_wttr)
 
 def workflow_has_week_mode():
     path = os.path.join(os.environ.get("DEBI_DIR") or os.path.dirname(os.path.abspath(__file__)), ".github/workflows/main.yml")

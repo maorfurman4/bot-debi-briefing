@@ -129,6 +129,59 @@ def esc_line(line: str) -> str:
 # ── ⛅ מזג אוויר מעשי ─────────────────────────────────────────────────────────
 
 def fetch_weather(lat: float, lon: float, days: int = 2, tries: int = 3, pause: float = 3) -> dict:
+    # Open-Meteo stalled even after 3 tries (1.12), so wttr.in and MET Norway back it up, in Open-Meteo's shape
+    try:
+        return _open_meteo(lat, lon, days, tries, pause)
+    except Exception as first:
+        for name, backup in (("wttr.in", _wttr), ("MET Norway", _met_no)):
+            try:
+                wx = backup(lat, lon, days)
+                print(f"weather: Open-Meteo failed ({first}); used {name}")
+                return wx
+            except Exception as ex:
+                print(f"weather: {name} failed too ({ex})")
+        raise first
+
+def _hourly(rows: list, uv: dict) -> dict:
+    # rows: (local "YYYY-MM-DDTHH:00", temp, feels, rain %, mm, wind km/h); uv: local date -> max UV
+    keys = ("time", "temperature_2m", "apparent_temperature", "precipitation_probability", "precipitation", "wind_speed_10m")
+    return {"hourly": {k: [r[i] for r in rows] for i, k in enumerate(keys)}, "daily": {"uv_index_max": list(uv.values())}}
+
+def _wttr(lat: float, lon: float, days: int) -> dict:
+    resp = requests.get(f"https://wttr.in/{lat},{lon}", params={"format": "j1"}, timeout=(5, 20))
+    resp.raise_for_status()
+    rows, uv = [], {}
+    for day in resp.json()["weather"][:days]:
+        uv[day["date"]] = max(float(h["uvIndex"]) for h in day["hourly"])
+        for h in day["hourly"]:  # 3-hour slots ("0", "300" … "2100", local time): each covers 3 hours
+            for hour in range(int(h["time"]) // 100, int(h["time"]) // 100 + 3):
+                rows.append((f"{day['date']}T{hour:02d}:00", float(h["tempC"]), float(h["FeelsLikeC"]),
+                             float(h["chanceofrain"]), float(h["precipMM"]) / 3, float(h["windspeedKmph"])))
+    return _hourly(rows, uv)
+
+def _met_no(lat: float, lon: float, days: int) -> dict:
+    from zoneinfo import ZoneInfo
+    resp = requests.get("https://api.met.no/weatherapi/locationforecast/2.0/complete", timeout=(5, 20),
+                        params={"lat": lat, "lon": lon}, headers={"User-Agent": "weather-brief/1.0"})  # MET refuses requests without one
+    resp.raise_for_status()
+    il = ZoneInfo("Asia/Jerusalem")
+    last = (datetime.now(il) + timedelta(days=days - 1)).date().isoformat()
+    rows, uv = [], {}
+    for ts in resp.json()["properties"]["timeseries"]:
+        hour = ts["data"].get("next_1_hours")
+        when = datetime.fromisoformat(ts["time"].replace("Z", "+00:00")).astimezone(il)
+        if not hour or when.date().isoformat() > last:
+            continue
+        now, mm = ts["data"]["instant"]["details"], hour["details"].get("precipitation_amount", 0)
+        # shortcut: MET has no rain probability for Israel, so it is guessed from the amount; fine for a backup
+        prob = 80 if mm >= 1 else 60 if mm >= 0.2 else 40 if mm > 0 else 0
+        rows.append((when.strftime("%Y-%m-%dT%H:00"), now["air_temperature"],
+                     now.get("apparent_air_temperature", now["air_temperature"]), prob, mm, now["wind_speed"] * 3.6))
+        d = when.date().isoformat()
+        uv[d] = max(uv.get(d, 0), now.get("ultraviolet_index_clear_sky", 0))
+    return _hourly(rows, uv)
+
+def _open_meteo(lat: float, lon: float, days: int, tries: int, pause: float) -> dict:
     # Open-Meteo sometimes stalls past the read timeout (23.11, 25.11); a second try a few seconds later answers
     for attempt in range(1, tries + 1):
         try:

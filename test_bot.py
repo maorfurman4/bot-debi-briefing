@@ -65,7 +65,7 @@ def aura(settings, paused=False):
     aura_report._cfg["debi"] = (_t.time(), {"paused": paused, "settings": settings})
     bot.apply_aura_settings()
     return bot.DAY_START, bot.DAY_END, bot.MIN_GAP, remind.AI_MODEL
-assert aura({}) == (time(8, 0), time(22, 0), timedelta(hours=1), "gpt-5-mini") == real
+assert aura({}) == (time(8, 0), time(22, 0), timedelta(hours=1), "gpt-6-luna") == real
 assert aura({"FREE_HOURS": [9, 21], "MIN_GAP_H": 1.5, "AI_MODEL": ["gpt-6-luna", "x"]}) == (time(9), time(21), timedelta(hours=1.5), "gpt-6-luna")
 assert free_gaps([], d) == [(at(9), at(21))]
 assert aura({"FREE_HOURS": "abc", "MIN_GAP_H": "abc", "AI_MODEL": "gpt-6-luna"}) == real

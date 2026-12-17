@@ -61,10 +61,10 @@ Is there something specific he clearly must bring or prepare for it? Only if it 
 (e.g. a passport for a flight, a swimsuit for swimming). Regular meetings, classes, work, hangouts — nothing.
 Return JSON only: {{"bring": "<at most 6 Hebrew words>" or null}}"""
 
-AI_MODEL = "gpt-5-mini"  # AURA setting AI_MODEL (bot.apply_aura_settings) can replace it
+AI_MODEL = "gpt-6-luna"  # 17.12: gpt-5-mini shut down 11.12 (calls failed silently); AURA setting AI_MODEL (bot.apply_aura_settings) can replace it
 
 def ai_bring(title: str) -> str | None:
-    """gpt-5-mini — רק לאירוע שלא ברשימה, רק השם; אין מפתח — מדלגים בשקט."""
+    """AI_MODEL — רק לאירוע שלא ברשימה, רק השם; אין מפתח — מדלגים בשקט."""
     key = os.getenv("OPEN_API_KEY", "").strip()
     if not key:
         return None
